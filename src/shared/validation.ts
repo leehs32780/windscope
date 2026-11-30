@@ -82,6 +82,11 @@ export const scenarioRenameSchema = z.object({
   name: z.string().trim().min(1).max(120)
 });
 
+export const experimentPresetSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  presetId: z.enum(["stop", "gale", "direction"])
+});
+
 export const scenarioSettingsSchema = z.object({
   windSpeedMps: z.number().finite().min(0).max(WIND_SPEED_MAX_MPS).optional(),
   windDirectionDeg: z.number().finite().optional(),

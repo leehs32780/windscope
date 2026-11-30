@@ -74,6 +74,11 @@ describe("WindScope API", () => {
     expect(simulated.body.data.wakeLossPercent).not.toBeNull();
     expect(simulated.body.data.modelVersion).toBe(SIMULATION_MODEL_VERSION);
 
+    const reused = await request(app).post("/api/scenarios/north-sea-experiment/simulate").send({}).expect(200);
+    expect(reused.body.data.runId).toBe(simulated.body.data.runId);
+    expect(client.prepare("SELECT COUNT(*) AS count FROM simulation_runs WHERE scenario_id = ?")
+      .get("north-sea-experiment")?.count).toBe(1);
+
     const latest = await request(app).get("/api/scenarios/north-sea-experiment/results/latest").expect(200);
     expect(latest.body.data.id).toBe(simulated.body.data.runId);
     expect(latest.body.data.turbines).toHaveLength(12);
@@ -106,6 +111,52 @@ describe("WindScope API", () => {
     const baseline = await request(app).get("/api/scenarios/north-sea-baseline").expect(200);
     expect(source.body.data.turbines[0].xM).toBe(oldX);
     expect(baseline.body.data.turbines[0].xM).toBe(oldX);
+  });
+
+  it("reuses completed POST responses with the same idempotency key", async () => {
+    const key = "duplicate-retry-test-0001";
+    const first = await request(app)
+      .post("/api/scenarios/north-sea-experiment/duplicate")
+      .set("Idempotency-Key", key)
+      .send({ name: "재시도 보호 실험" })
+      .expect(201);
+    const repeated = await request(app)
+      .post("/api/scenarios/north-sea-experiment/duplicate")
+      .set("Idempotency-Key", key)
+      .send({ name: "재시도 보호 실험" })
+      .expect(201);
+    expect(repeated.body.data.id).toBe(first.body.data.id);
+    expect(client.prepare("SELECT COUNT(*) AS count FROM scenarios WHERE name = ?")
+      .get("재시도 보호 실험")?.count).toBe(1);
+    await request(app)
+      .post("/api/scenarios/north-sea-experiment/duplicate")
+      .set("Idempotency-Key", key)
+      .send({ name: "다른 작업" })
+      .expect(409);
+  });
+
+  it("creates each quick experiment preset atomically from the selected scenario", async () => {
+    const before = client.prepare("SELECT COUNT(*) AS count FROM scenarios").get()?.count as number;
+    const stopped = (await request(app)
+      .post("/api/scenarios/north-sea-experiment/presets")
+      .send({ name: "정지 프리셋", presetId: "stop" })
+      .expect(201)).body.data;
+    expect(stopped.turbines.filter((turbine: { command: string }) => turbine.command === "manual_stop")).toHaveLength(1);
+
+    const gale = (await request(app)
+      .post("/api/scenarios/north-sea-experiment/presets")
+      .send({ name: "강풍 프리셋", presetId: "gale" })
+      .expect(201)).body.data;
+    expect(gale).toMatchObject({ windSpeedMps: 28, windDirectionDeg: 0 });
+
+    const direction = (await request(app)
+      .post("/api/scenarios/north-sea-experiment/presets")
+      .send({ name: "풍향 프리셋", presetId: "direction" })
+      .expect(201)).body.data;
+    expect(direction).toMatchObject({ windSpeedMps: 9.5, windDirectionDeg: 90 });
+    expect(client.prepare("SELECT COUNT(*) AS count FROM scenarios").get()?.count).toBe(before + 3);
+    await request(app).post("/api/scenarios/north-sea-experiment/presets")
+      .send({ name: "잘못된 프리셋", presetId: "unknown" }).expect(400);
   });
 
   it("blocks overlapping moves and restores an experiment from its baseline", async () => {

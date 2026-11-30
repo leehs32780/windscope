@@ -166,6 +166,49 @@ async function createExperimentScenarioImpl(
   return getScenario(db, scenarioId);
 }
 
+async function createExperimentPresetImpl(
+  db: WindScopeDatabase,
+  sourceScenarioId: string,
+  input: { name: string; presetId: "stop" | "gale" | "direction" }
+) {
+  const source = await requireScenario(db, sourceScenarioId);
+  const sourceDetail = await getScenarioImpl(db, sourceScenarioId);
+  const sourcePlacements = await db.select().from(scenarioTurbines)
+    .where(eq(scenarioTurbines.scenarioId, sourceScenarioId))
+    .all();
+  const stoppedTurbineId = input.presetId === "stop"
+    ? sourceDetail.turbines.find((turbine) => turbine.command === "operational")?.id
+    : undefined;
+  if (input.presetId === "stop" && !stoppedTurbineId) conflict("정지 프리셋을 적용할 가동 중인 터빈이 없습니다.");
+
+  const scenarioId = randomUUID();
+  const now = new Date().toISOString();
+  await db.transaction(async (tx) => {
+    await tx.insert(scenarios).values({
+      id: scenarioId,
+      projectId: source.projectId,
+      name: input.name,
+      role: "experiment",
+      windSpeedMps: input.presetId === "gale" ? 28 : source.windSpeedMps,
+      windDirectionDeg: input.presetId === "direction" ? 90 : source.windDirectionDeg,
+      airDensityKgM3: source.airDensityKgM3,
+      createdAt: now,
+      updatedAt: now
+    }).run();
+    if (sourcePlacements.length > 0) {
+      await tx.insert(scenarioTurbines).values(sourcePlacements.map((placement) => ({
+        scenarioId,
+        turbineId: placement.turbineId,
+        xM: placement.xM,
+        yM: placement.yM,
+        command: placement.turbineId === stoppedTurbineId ? "manual_stop" as const : placement.command,
+        updatedAt: now
+      }))).run();
+    }
+  });
+  return getScenario(db, scenarioId);
+}
+
 async function renameScenarioImpl(db: WindScopeDatabase, scenarioId: string, name: string) {
   const scenario = await requireScenario(db, scenarioId);
   if (scenario.role === "baseline") conflict("기준 시나리오는 이름을 바꿀 수 없습니다.");
@@ -500,8 +543,41 @@ function snapshotInput(input: SimulationInput) {
 async function runScenarioSimulationImpl(db: WindScopeDatabase, scenarioId: string) {
   const scenario = await getScenario(db, scenarioId);
   const input = toSimulationInput(scenario);
-  const result: SimulationResult = simulateFarm(input);
   const { inputJson, inputHash } = snapshotInput(input);
+  const existingRun = await db.select().from(simulationRuns)
+    .where(and(
+      eq(simulationRuns.scenarioId, scenarioId),
+      eq(simulationRuns.modelVersion, SIMULATION_MODEL_VERSION),
+      eq(simulationRuns.inputHash, inputHash)
+    ))
+    .orderBy(desc(simulationRuns.calculatedAt), desc(sql`rowid`))
+    .limit(1)
+    .get();
+  if (existingRun) {
+    const existingResults = await db.select().from(turbineSimulationResults)
+      .where(eq(turbineSimulationResults.simulationRunId, existingRun.id))
+      .all();
+    return {
+      modelVersion: existingRun.modelVersion,
+      totalPowerMW: existingRun.totalPowerMW,
+      noWakePowerMW: existingRun.noWakePowerMW,
+      wakeLossMW: existingRun.wakeLossMW,
+      wakeLossPercent: existingRun.wakeLossPercent,
+      turbines: existingResults.map((turbineResult) => ({
+        turbineId: turbineResult.turbineId,
+        effectiveWindMps: turbineResult.effectiveWindMps,
+        wakeDeficitMps: turbineResult.wakeDeficitMps,
+        powerMW: turbineResult.powerMW,
+        noWakePowerMW: turbineResult.noWakePowerMW,
+        status: turbineResult.status,
+        upstreamTurbineIds: JSON.parse(turbineResult.upstreamTurbineIdsJson) as string[]
+      })),
+      runId: existingRun.id,
+      inputHash,
+      calculatedAt: existingRun.calculatedAt
+    };
+  }
+  const result: SimulationResult = simulateFarm(input);
   const runId = randomUUID();
   const calculatedAt = new Date().toISOString();
   await db.transaction(async (tx) => {
@@ -610,6 +686,7 @@ export const updateTurbine = serialize(updateTurbineImpl);
 export const deleteTurbine = serialize(deleteTurbineImpl);
 export const getScenario = serialize(getScenarioImpl);
 export const createExperimentScenario = serialize(createExperimentScenarioImpl);
+export const createExperimentPreset = serialize(createExperimentPresetImpl);
 export const deleteScenario = serialize(deleteScenarioImpl);
 export const promoteScenarioToBaseline = serialize(promoteScenarioToBaselineImpl);
 export const renameScenario = serialize(renameScenarioImpl);
