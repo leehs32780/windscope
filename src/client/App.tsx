@@ -291,7 +291,7 @@ function TurbineDetail({
     <div className="detail-stack">
       <section className="panel-section turbine-detail-card">
         <div className="detail-title-row">
-          <div><span className="eyebrow">SELECTED TURBINE</span><h2>{turbine.name}</h2></div>
+          <div><span className="eyebrow">선택 발전기</span><h2>{turbine.name}</h2></div>
           <span className={statusClass(resultStatus, turbine.command)}><i />{statusLabel(resultStatus, turbine.command)}</span>
         </div>
         <div className="detail-output">
@@ -309,7 +309,7 @@ function TurbineDetail({
         </div>
         <p className="helper-copy">출력 곡선: {turbine.cutInMps} m/s부터 발전 · {turbine.ratedWindMps} m/s에서 정격 · {turbine.cutOutMps} m/s 이상 보호 정지. 중간 출력은 곡선 점 사이를 선형 보간하고 공기 밀도로 보정합니다.</p>
         {result?.upstreamTurbineIds.length ? (
-          <div className="wake-impact"><span>영향을 준 상류 터빈</span><strong>{result.upstreamTurbineIds.length}대</strong><small>{result.upstreamTurbineIds.join(" · ")}</small></div>
+          <div className="wake-impact"><span>영향을 준 상류 터빈</span><strong>{result.upstreamTurbineIds.length}대</strong><div className="wake-impact__chips">{result.upstreamTurbineIds.map((id) => <span key={id} title={id}>{scenario?.turbines.find((item) => item.id === id)?.name ?? id}</span>)}</div></div>
         ) : <div className="wake-impact wake-impact--clear"><span>상류 후류 영향</span><strong>{result ? "뚜렷한 영향 없음" : "계산 대기"}</strong></div>}
       </section>
 
@@ -342,6 +342,30 @@ function TurbineDetail({
   );
 }
 
+function GlanceKpis({ scenario, result, comparison }: { scenario: FarmScenario; result: SimulationRun | null; comparison: Comparison | null }) {
+  const capacityMW = scenario.turbines.reduce((sum, turbine) => sum + turbine.ratedPowerMW, 0);
+  const operatingCount = result?.turbines.filter((item) => item.status === "operating").length;
+  return (
+    <section className="scene-kpi-strip" aria-label="핵심 단지 지표">
+      <article className="scene-kpi scene-kpi--primary">
+        <span>예상 단지 출력</span>
+        <strong>{formatMw(result?.totalPowerMW)}<small> MW</small></strong>
+        <small>정격 {capacityMW.toFixed(0)} MW · 가동 {operatingCount ?? "—"}/{scenario.turbines.length}대</small>
+      </article>
+      <article className="scene-kpi">
+        <span>기준 대비 변화</span>
+        <strong className={comparison && comparison.deltaPowerMW < 0 ? "metric-negative" : "metric-positive"}>{formatSigned(comparison?.deltaPowerMW)}<small> MW</small></strong>
+        <small>{comparison ? `${comparison.mode === "layout" ? "동일 조건" : "전체 조건"} 비교` : "비교 결과 준비 중"}</small>
+      </article>
+      <article className="scene-kpi">
+        <span>후류 손실</span>
+        <strong>{formatMw(result?.wakeLossMW)}<small> MW</small></strong>
+        <small>무후류 대비 {result?.wakeLossPercent === null || result?.wakeLossPercent === undefined ? "—" : `${result.wakeLossPercent.toFixed(1)}%`}</small>
+      </article>
+    </section>
+  );
+}
+
 function SummaryAndTable({
   scenario,
   result,
@@ -371,7 +395,7 @@ function SummaryAndTable({
     <>
       <section className="summary-section" aria-label="단지 전체 요약">
         <div className="summary-heading">
-          <div><span className="eyebrow">FARM PERFORMANCE</span><h2>단지 운영 요약</h2></div>
+          <div><span className="eyebrow">단지 성능</span><h2>단지 운영 요약</h2></div>
           <span className="summary-run-state">{result ? <><Check size={14} /> 계산 완료 · {new Date(result.calculatedAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}</> : <><span className="spinner-dot" /> 조건 저장 후 계산합니다</>}</span>
         </div>
         <label className="comparison-mode">비교 방식 <select aria-label="비교 방식" value={comparisonMode} disabled={disabled} onChange={(event) => onComparisonMode(event.target.value as "layout" | "scenario")}><option value="layout">배치만 비교 · 풍황과 운전 상태 동일</option><option value="scenario">전체 조건 비교 · 저장된 기준 조건</option></select></label>
@@ -402,7 +426,7 @@ function SummaryAndTable({
       </section>
 
       <figure className="comparison-chart" aria-labelledby="comparison-chart-title">
-        <figcaption><span className="eyebrow">OUTPUT COMPARISON</span><h2 id="comparison-chart-title">터빈별 기준·현재 출력</h2><p>막대 길이는 MW를 나타내며 정확한 값은 아래 표에서도 확인할 수 있습니다.</p></figcaption>
+        <figcaption><span className="eyebrow">출력 비교</span><h2 id="comparison-chart-title">터빈별 기준·현재 출력</h2><p>막대 길이는 MW를 나타내며 정확한 값은 아래 표에서도 확인할 수 있습니다.</p></figcaption>
         <div className="comparison-chart__legend" aria-hidden="true"><span><i className="is-baseline" /> 기준</span><span><i className="is-current" /> 현재</span></div>
         <div className="comparison-chart__plot">
           {scenario.turbines.map((turbine) => {
@@ -419,7 +443,7 @@ function SummaryAndTable({
 
       <section className="turbine-table-card">
         <div className="table-card-heading">
-          <div><span className="eyebrow">TURBINE OUTPUT</span><h2>발전기별 결과</h2></div>
+          <div><span className="eyebrow">발전기 출력</span><h2>발전기별 결과</h2></div>
           <span>{scenario.turbines.length}기 · 표로 읽을 수 있는 3D 대체 보기</span>
         </div>
         <div className="table-scroll" tabIndex={0} role="region" aria-label="발전기 결과표 · 가로와 세로로 스크롤할 수 있습니다">
@@ -947,7 +971,7 @@ function App() {
       </header>
 
       <div className="page-intro">
-        <div><span className="eyebrow">WIND FARM SIMULATOR <i /></span><h1>해상풍력단지 분석</h1><p>{project.description ?? "풍향과 배치에 따른 예상 출력과 후류 영향을 살펴보세요."}</p></div>
+        <div><span className="eyebrow">해상풍력 시뮬레이터 <i /></span><h1>해상풍력단지 분석</h1><p>{project.description ?? "풍향과 배치에 따른 예상 출력과 후류 영향을 살펴보세요."}</p></div>
         <div className="page-intro__meta"><span><span className="live-dot" />교육용 추정 모델</span><span>좌표 기준 · X 동쪽 / Y 북쪽</span></div>
       </div>
 
@@ -983,11 +1007,11 @@ function App() {
           <div className="scene-toolbar">
             <div className="scene-toolbar__status"><span className="scene-status-icon"><Waves size={17} /></span><div><strong>{scenario?.name ?? "시나리오 불러오는 중"}</strong><small>{scenario?.role === "baseline" ? "읽기 전용 기준 조건" : "현재 실험 조건"}{loading ? " · 계산 중" : " · API 연결"}</small></div></div>
             <div className="scene-toolbar__actions">
-              <button type="button" className="icon-button" onClick={() => setFitVersion((value) => value + 1)} title="전체 단지 보기" aria-label="전체 단지 보기"><span className="fit-icon"><i /></span></button>
-              <button type="button" className="icon-button" onClick={() => setResetVersion((value) => value + 1)} title="카메라 시점 초기화" aria-label="카메라 시점 초기화"><RotateCcw size={15} /></button>
-              <span className="camera-label">궤도 카메라</span>
+              <button type="button" className="scene-tool-button" onClick={() => setFitVersion((value) => value + 1)} title="전체 단지 보기" aria-label="전체 단지 보기"><span className="fit-icon"><i /></span><span>전체 보기</span></button>
+              <button type="button" className="scene-tool-button" onClick={() => setResetVersion((value) => value + 1)} title="카메라 시점 초기화" aria-label="카메라 시점 초기화"><RotateCcw size={15} /><span>시점 초기화</span></button>
             </div>
           </div>
+          {scenario?.turbines.length ? <GlanceKpis scenario={scenario} result={visibleResult} comparison={visibleComparison} /> : null}
           {scenario ? scenario.turbines.length === 0 ? <div className="empty-farm" role="status">
             <div className="empty-farm__icon"><Wind size={24} /></div>
             <h2>첫 터빈을 추가해 단지를 구성하세요</h2>
