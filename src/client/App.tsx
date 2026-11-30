@@ -565,7 +565,8 @@ function App() {
         setScenarioNameDraft(detail.name);
         setSelectedTurbineId((selected) => detail.turbines.some((turbine) => turbine.id === selected) ? selected : detail.turbines[0]?.id ?? "");
         setFitVersion((value) => value + 1);
-        const latest = await api.simulate(detail.id);
+        const savedRun = await api.getLatestSimulation(detail.id);
+        const latest = savedRun && !savedRun.isStale ? savedRun : await api.simulate(detail.id);
         if (epoch !== epochRef.current) return;
         setResult(latest);
         if (baselineScenarioId) {
@@ -624,8 +625,14 @@ function App() {
       setScenario(updated);
       setResult(null);
       setComparison(null);
-      await runAndCompare(id, epoch);
-      if (epoch === epochRef.current) setSaveState("saved");
+      setSaveState("saved");
+      try {
+        await runAndCompare(id, epoch);
+      } catch (calculationError) {
+        if (epoch === epochRef.current) {
+          setError(`설정은 저장됐지만 결과를 다시 계산하지 못했습니다. ${calculationError instanceof Error ? calculationError.message : "잠시 후 다시 불러와 주세요."}`);
+        }
+      }
     } catch (caught) {
       if (epoch === epochRef.current) {
         setSaveState("error");
@@ -686,10 +693,16 @@ function App() {
       setPreviewPositions({});
       setLastPlacement({ turbineId, xM: target.xM, yM: target.yM });
       setScenario(updated.scenario);
+      setSaveState("saved");
       const serverWarning = updated.layoutIssues.find((issue) => issue.severity === "warning");
       setLayoutWarning(serverWarning?.message ?? warning?.message ?? "");
-      await runAndCompare(scenario.id, epoch);
-      if (epoch === epochRef.current) setSaveState("saved");
+      try {
+        await runAndCompare(scenario.id, epoch);
+      } catch (calculationError) {
+        if (epoch === epochRef.current) {
+          setError(`배치는 저장됐지만 결과를 다시 계산하지 못했습니다. ${calculationError instanceof Error ? calculationError.message : "잠시 후 다시 불러와 주세요."}`);
+        }
+      }
     } catch (caught) {
       if (epoch === epochRef.current) {
         setPreviewPositions({});
@@ -713,8 +726,14 @@ function App() {
       const updated = await api.updatePlacement(scenario.id, selectedTurbine.id, { command });
       if (epoch !== epochRef.current) return;
       setScenario(updated.scenario);
-      await runAndCompare(scenario.id, epoch);
-      if (epoch === epochRef.current) setSaveState("saved");
+      setSaveState("saved");
+      try {
+        await runAndCompare(scenario.id, epoch);
+      } catch (calculationError) {
+        if (epoch === epochRef.current) {
+          setError(`운전 상태는 저장됐지만 결과를 다시 계산하지 못했습니다. ${calculationError instanceof Error ? calculationError.message : "잠시 후 다시 불러와 주세요."}`);
+        }
+      }
     } catch (caught) {
       if (epoch === epochRef.current) {
         setError(caught instanceof Error ? caught.message : "운전 상태를 저장하지 못했습니다.");
@@ -749,8 +768,14 @@ function App() {
       setLastPlacement(null);
       setPreviewPositions({});
       setLayoutWarning("");
-      await runAndCompare(updated.id, epoch);
-      if (epoch === epochRef.current) setSaveState("saved");
+      setSaveState("saved");
+      try {
+        await runAndCompare(updated.id, epoch);
+      } catch (calculationError) {
+        if (epoch === epochRef.current) {
+          setError(`기준 배치는 복원됐지만 결과를 다시 계산하지 못했습니다. ${calculationError instanceof Error ? calculationError.message : "잠시 후 다시 불러와 주세요."}`);
+        }
+      }
     } catch (caught) {
       if (epoch === epochRef.current) {
         setError(caught instanceof Error ? caught.message : "기준 배치를 복원하지 못했습니다.");
@@ -784,15 +809,7 @@ function App() {
     setError("");
     try {
       const label = experimentPresets.find((preset) => preset.id === presetId)?.title ?? "실험";
-      let created = await api.duplicate(scenario.id, `${label} · ${compactTime()}`);
-      if (presetId === "gale") {
-        created = await api.updateSettings(created.id, { windSpeedMps: 28 });
-      } else if (presetId === "direction") {
-        created = await api.updateSettings(created.id, { windDirectionDeg: 90 });
-      } else if (presetId === "stop") {
-        const firstActiveTurbine = created.turbines.find((turbine) => turbine.command === "operational");
-        if (firstActiveTurbine) created = (await api.updatePlacement(created.id, firstActiveTurbine.id, { command: "manual_stop" })).scenario;
-      }
+      const created = await api.applyPreset(scenario.id, `${label} · ${compactTime()}`, presetId as "stop" | "gale" | "direction");
       setProject(await api.getProject(project.id));
       setScenarioId(created.id);
       setNotice(`현재 실험을 보존하고 “${created.name}”을 새로 만들었습니다.`);

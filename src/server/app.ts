@@ -5,6 +5,7 @@ import type { WindScopeDatabase } from "./db/client";
 import { projects } from "./db/schema";
 import {
   compareScenarioToBaseline,
+  createExperimentPreset,
   createExperimentScenario,
   createProject,
   createTurbine,
@@ -26,7 +27,7 @@ import {
   updateTurbinePlacement
 } from "./farm-service";
 import { ApiError } from "./http-error";
-import { placementUpdateSchema, projectCreateSchema, projectUpdateSchema, scenarioCreateSchema, scenarioRenameSchema, scenarioSettingsSchema, turbineCreateSchema, turbineUpdateSchema } from "../shared/validation";
+import { experimentPresetSchema, placementUpdateSchema, projectCreateSchema, projectUpdateSchema, scenarioCreateSchema, scenarioRenameSchema, scenarioSettingsSchema, turbineCreateSchema, turbineUpdateSchema } from "../shared/validation";
 
 function respond<T>(response: Response, data: T, status = 200): void {
   response.status(status).json({ data });
@@ -62,10 +63,68 @@ function errorHandler(): ErrorRequestHandler {
   };
 }
 
+type IdempotentResponse = { status: number; body: unknown };
+type IdempotencyEntry = {
+  signature: string;
+  completion: Promise<IdempotentResponse>;
+  resolve: (result: IdempotentResponse) => void;
+};
+
+function idempotencyGuard() {
+  const entries = new Map<string, IdempotencyEntry>();
+  return async (request: Request, response: Response, next: (error?: unknown) => void) => {
+    if (request.method !== "POST") {
+      next();
+      return;
+    }
+    const key = request.get("Idempotency-Key");
+    if (!key) {
+      next();
+      return;
+    }
+    if (!/^[A-Za-z0-9._:-]{8,200}$/.test(key)) {
+      next(new ApiError(400, "INVALID_IDEMPOTENCY_KEY", "요청 재시도 키 형식이 올바르지 않습니다."));
+      return;
+    }
+    const signature = `${request.method} ${request.originalUrl}\n${JSON.stringify(request.body ?? null)}`;
+    const existing = entries.get(key);
+    if (existing) {
+      if (existing.signature !== signature) {
+        next(new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "같은 요청 재시도 키를 다른 작업에 사용할 수 없습니다."));
+        return;
+      }
+      const cached = await existing.completion;
+      response.status(cached.status).json(cached.body);
+      return;
+    }
+
+    let resolveCompletion!: (result: IdempotentResponse) => void;
+    const entry: IdempotencyEntry = {
+      signature,
+      completion: new Promise((resolve) => { resolveCompletion = resolve; }),
+      resolve: (result) => resolveCompletion(result)
+    };
+    entries.set(key, entry);
+    if (entries.size > 500) {
+      const oldestKey = entries.keys().next().value;
+      if (oldestKey && oldestKey !== key) entries.delete(oldestKey);
+    }
+    const originalJson = response.json.bind(response);
+    response.json = ((body: unknown) => {
+      const result = { status: response.statusCode, body };
+      entry.resolve(result);
+      if (response.statusCode >= 500) entries.delete(key);
+      return originalJson(body);
+    }) as Response["json"];
+    next();
+  };
+}
+
 export function createApp(db: WindScopeDatabase, clientBuildDirectory?: string) {
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "100kb" }));
+  app.use("/api", idempotencyGuard());
 
   app.get("/api/health", async (_request, response) => {
     await db.select({ id: projects.id }).from(projects).limit(1).all();
@@ -142,6 +201,10 @@ export function createApp(db: WindScopeDatabase, clientBuildDirectory?: string) 
     const input = scenarioCreateSchema.parse(request.body);
     const source = await getScenario(db, request.params.scenarioId!);
     respond(response, await createExperimentScenario(db, source.projectId, input.name, source.id), 201);
+  });
+  app.post("/api/scenarios/:scenarioId/presets", async (request, response) => {
+    const input = experimentPresetSchema.parse(request.body);
+    respond(response, await createExperimentPreset(db, request.params.scenarioId!, input), 201);
   });
 
   app.use("/api", (_request, response) => {

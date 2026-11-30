@@ -34,6 +34,11 @@ export type SimulationRun = SimulationResult & {
   calculatedAt: string;
 };
 
+export type LatestSimulationRun = SimulationRun & {
+  currentInputHash: string;
+  isStale: boolean;
+};
+
 export type Comparison = {
   mode: "layout" | "scenario";
   conditionsDiffer: boolean;
@@ -81,7 +86,15 @@ export class ApiRequestError extends Error {
   }
 }
 
+const pendingPostRequestKeys = new Map<string, string>();
+
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
+  const postSignature = method === "POST" ? `${path}\n${typeof init?.body === "string" ? init.body : ""}` : null;
+  const idempotencyKey = postSignature
+    ? pendingPostRequestKeys.get(postSignature) ?? crypto.randomUUID()
+    : null;
+  if (postSignature && idempotencyKey) pendingPostRequestKeys.set(postSignature, idempotencyKey);
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
@@ -89,6 +102,7 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
       signal: init?.signal ?? AbortSignal.timeout(15_000),
       headers: {
         ...(init?.body ? { "Content-Type": "application/json" } : {}),
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
         ...init?.headers
       }
     });
@@ -106,12 +120,14 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     body = null;
   }
   if (!response.ok) {
+    if (postSignature && response.status < 500) pendingPostRequestKeys.delete(postSignature);
     const payload = body as { error?: { message?: string; code?: string } } | null;
     throw new ApiRequestError(payload?.error?.message ?? "서버 요청에 실패했습니다.", response.status, payload?.error?.code);
   }
   if (!body || typeof body !== "object" || !("data" in body)) {
     throw new ApiRequestError("서버 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.", response.status, "INVALID_RESPONSE");
   }
+  if (postSignature) pendingPostRequestKeys.delete(postSignature);
   return body as T;
 }
 
@@ -179,6 +195,11 @@ export const api = {
       body: JSON.stringify({})
     })).data;
   },
+  async getLatestSimulation(scenarioId: string) {
+    return (await apiRequest<DataEnvelope<LatestSimulationRun | null>>(
+      `/scenarios/${encodeURIComponent(scenarioId)}/results/latest`
+    )).data;
+  },
   async compare(scenarioId: string, baselineScenarioId: string, mode: "layout" | "scenario" = "layout") {
     return (await apiRequest<DataEnvelope<Comparison>>(
       `/scenarios/${encodeURIComponent(scenarioId)}/compare?against=${encodeURIComponent(baselineScenarioId)}&mode=${mode}`
@@ -188,6 +209,12 @@ export const api = {
     return (await apiRequest<DataEnvelope<FarmScenario>>(`/scenarios/${encodeURIComponent(scenarioId)}/duplicate`, {
       method: "POST",
       body: JSON.stringify({ name })
+    })).data;
+  },
+  async applyPreset(scenarioId: string, name: string, presetId: "stop" | "gale" | "direction") {
+    return (await apiRequest<DataEnvelope<FarmScenario>>(`/scenarios/${encodeURIComponent(scenarioId)}/presets`, {
+      method: "POST",
+      body: JSON.stringify({ name, presetId })
     })).data;
   },
   async rename(scenarioId: string, name: string) {
