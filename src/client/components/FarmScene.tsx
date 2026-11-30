@@ -451,7 +451,7 @@ export function FarmScene(props: FarmSceneProps) {
     <section className="scene-card" aria-label="해상풍력단지 3D 보기" data-testid="farm-scene" data-render-state={renderState}>
       <div className="scene-card__header">
         <div>
-          <span className="eyebrow">OFFSHORE ARRAY · LIVE MODEL</span>
+          <span className="eyebrow">실시간 단지 모델</span>
           <h2>단지 조감도</h2>
           <p>북쪽 0° · 시계 방향 · 나침반은 불어오는 쪽(FROM), 해면 화살표·입자는 흘러가는 쪽(FLOW)입니다.</p>
         </div>
