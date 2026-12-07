@@ -1007,7 +1007,7 @@ function App() {
           <div className="scene-toolbar">
             <div className="scene-toolbar__status"><span className="scene-status-icon"><Waves size={17} /></span><div><strong>{scenario?.name ?? "시나리오 불러오는 중"}</strong><small>{scenario?.role === "baseline" ? "읽기 전용 기준 조건" : "현재 실험 조건"}{loading ? " · 계산 중" : " · API 연결"}</small></div></div>
             <div className="scene-toolbar__actions">
-              <button type="button" className="scene-tool-button" onClick={() => setFitVersion((value) => value + 1)} title="전체 단지 보기" aria-label="전체 단지 보기"><span className="fit-icon"><i /></span><span>전체 보기</span></button>
+              <button type="button" className="scene-tool-button" onClick={() => setFitVersion((value) => value + 1)} title="전체 단지 보기"><span className="fit-icon"><i /></span><span>전체 보기</span></button>
               <button type="button" className="scene-tool-button" onClick={() => setResetVersion((value) => value + 1)} title="카메라 시점 초기화" aria-label="카메라 시점 초기화"><RotateCcw size={15} /><span>시점 초기화</span></button>
             </div>
           </div>
