@@ -71,16 +71,16 @@ The wake model version is `jensen-circle-overlap-rss-v2`. Centerline deficit use
 
 For a database backup, stop the app and copy the entire `data/` directory to a separate backup directory. Restore only while the app is stopped. If startup fails, check Node version, occupied ports, `.env` values, and write permission for the database directory; the terminal prints the underlying error.
 
-### Verification results (2026-11-30)
+### Verification results (2026-12-06)
 
 - Type checking and the production build pass; 49 numerical, API, database and scene-math tests pass.
 - All 16 browser checks pass. The Edge suite covers real WebGL rendering and animation, drag persistence, failure recovery, project/turbine CRUD, baseline promotion, accessibility and keyboard operation. Firefox desktop, WebKit desktop, Edge mobile emulation and WebKit iPhone emulation also pass the core 3D/layout checks.
 - The latest matching simulation run is reused instead of appending an identical database record, quick experiment presets are created in one transaction, and retried POST requests reuse their original response instead of duplicating mutations.
-- A clean source archive audit on 2026-11-26 installed 238 packages with `npm ci` and reported zero vulnerabilities. The current source still requires a registry audit when dependencies change.
+- `npm audit` reports zero vulnerabilities after updating the transitive `cross-spawn` dependency to 7.1.2.
 - The production bundle is split into React Three and Three core groups and builds without Vite's former large-chunk warning.
 - Three.js is intentionally pinned to r182, within Fiber and Drei's declared compatibility ranges, until React Three Fiber replaces its deprecated internal `Clock` with `Timer`. This removes the runtime deprecation warning without suppressing console output.
 - Automated mobile emulation is covered, but physical iOS/Android devices and assistive-technology sessions still require human/device-lab verification. Engineering accuracy still requires manufacturer power curves, site measurements and validated flow-model calibration.
-- GitHub Actions runs install, type checking, unit/API tests and the production build for pushes to `main` and pull requests.
+- GitHub Actions runs install, a production-dependency security audit, type checking, unit/API tests, the production build and the Edge accessibility suite for pushes to `main` and pull requests.
 
 ## Main areas
 
