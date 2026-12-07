@@ -26,7 +26,7 @@ import "./styles.css";
 
 type WindDraft = { windSpeedMps: number; windDirectionDeg: number; airDensityKgM3: number };
 type PlacementSnapshot = { turbineId: string; xM: number; yM: number };
-type MobilePanel = "controls" | "scene" | "details";
+type MobilePanel = "controls" | "scene" | "analysis" | "details";
 
 const FarmScene = lazy(async () => ({ default: (await import("./components/FarmScene")).FarmScene }));
 
@@ -434,7 +434,7 @@ function SummaryAndTable({
             return <button type="button" className={selectedTurbineId === turbine.id ? "comparison-chart__row is-selected" : "comparison-chart__row"} key={turbine.id} onClick={() => onSelect(turbine.id)}>
               <strong>{turbine.name}</strong>
               <span className="comparison-chart__bars" aria-hidden="true"><i className="is-baseline" style={{ width: `${(delta?.baselinePowerMW ?? 0) / chartMaxMW * 100}%` }} /><i className="is-current" style={{ width: `${(delta?.experimentPowerMW ?? 0) / chartMaxMW * 100}%` }} /></span>
-              <small>{formatSigned(delta?.deltaPowerMW)} MW</small>
+              <small><span className="comparison-delta-prefix">Δ </span>{formatSigned(delta?.deltaPowerMW)} MW</small>
               <span className="sr-only">, 기준 {formatMw(delta?.baselinePowerMW)} MW, 현재 {formatMw(delta?.experimentPowerMW)} MW</span>
             </button>;
           })}
@@ -444,7 +444,7 @@ function SummaryAndTable({
       <section className="turbine-table-card">
         <div className="table-card-heading">
           <div><span className="eyebrow">발전기 출력</span><h2>발전기별 결과</h2></div>
-          <span>{scenario.turbines.length}기 · 표로 읽을 수 있는 3D 대체 보기</span>
+          <span>{scenario.turbines.length}기 · <span className="table-heading-wide">표로 읽을 수 있는 3D 대체 보기</span><span className="table-heading-mobile">좌우로 밀어 전체 표 보기</span></span>
         </div>
         <div className="table-scroll" tabIndex={0} role="region" aria-label="발전기 결과표 · 가로와 세로로 스크롤할 수 있습니다">
           <table>
@@ -983,7 +983,7 @@ function App() {
       </div>}
 
       <nav className="mobile-panel-switch" aria-label="대시보드 패널">
-        {([ ["controls", "조작"], ["scene", "3D 단지"], ["details", "발전기 정보"] ] as const).map(([id, label]) => <button type="button" key={id} className={mobilePanel === id ? "is-active" : ""} onClick={() => setMobilePanel(id)}>{label}</button>)}
+        {([ ["controls", "조작"], ["scene", "3D 단지"], ["analysis", "분석"], ["details", "발전기 정보"] ] as const).map(([id, label]) => <button type="button" key={id} className={mobilePanel === id ? "is-active" : ""} onClick={() => setMobilePanel(id)}>{label}</button>)}
       </nav>
 
       <main className={`dashboard-grid dashboard-grid--${mobilePanel}`}>
@@ -1004,44 +1004,48 @@ function App() {
         </aside>
 
         <section className="main-column">
-          <div className="scene-toolbar">
-            <div className="scene-toolbar__status"><span className="scene-status-icon"><Waves size={17} /></span><div><strong>{scenario?.name ?? "시나리오 불러오는 중"}</strong><small>{scenario?.role === "baseline" ? "읽기 전용 기준 조건" : "현재 실험 조건"}{loading ? " · 계산 중" : " · API 연결"}</small></div></div>
-            <div className="scene-toolbar__actions">
-              <button type="button" className="scene-tool-button" onClick={() => setFitVersion((value) => value + 1)} title="전체 단지 보기"><span className="fit-icon"><i /></span><span>전체 보기</span></button>
-              <button type="button" className="scene-tool-button" onClick={() => setResetVersion((value) => value + 1)} title="카메라 시점 초기화" aria-label="카메라 시점 초기화"><RotateCcw size={15} /><span>시점 초기화</span></button>
+          <div className="mobile-scene-only">
+            <div className="scene-toolbar">
+              <div className="scene-toolbar__status"><span className="scene-status-icon"><Waves size={17} /></span><div><strong>{scenario?.name ?? "시나리오 불러오는 중"}</strong><small>{scenario?.role === "baseline" ? "읽기 전용 기준 조건" : "현재 실험 조건"}{loading ? " · 계산 중" : " · API 연결"}</small></div></div>
+              <div className="scene-toolbar__actions">
+                <button type="button" className="scene-tool-button" onClick={() => setFitVersion((value) => value + 1)} title="전체 단지 보기"><span className="fit-icon"><i /></span><span>전체 보기</span></button>
+                <button type="button" className="scene-tool-button" onClick={() => setResetVersion((value) => value + 1)} title="카메라 시점 초기화" aria-label="카메라 시점 초기화"><RotateCcw size={15} /><span>시점 초기화</span></button>
+              </div>
             </div>
+            {scenario?.turbines.length ? <GlanceKpis scenario={scenario} result={visibleResult} comparison={visibleComparison} /> : null}
+            {scenario ? scenario.turbines.length === 0 ? <div className="empty-farm" role="status">
+              <div className="empty-farm__icon"><Wind size={24} /></div>
+              <h2>첫 터빈을 추가해 단지를 구성하세요</h2>
+              <p>사양과 좌표를 입력하면 모든 시나리오에 같은 터빈이 추가되고 3D 배치와 출력 계산이 준비됩니다.</p>
+              <button type="button" className="button button--primary" onClick={() => setManagementOpen(true)}><Plus size={15} /> 터빈 추가</button>
+            </div> : <Suspense fallback={<div className="scene-loading"><div className="loading-line"><i /></div><span>3D 장면을 준비하고 있습니다.</span></div>}><FarmScene
+              turbines={scenario.turbines}
+              results={visibleResult?.turbines ?? []}
+              windSpeedMps={draft.windSpeedMps}
+              windDirectionDeg={draft.windDirectionDeg}
+              selectedTurbineId={selectedTurbineId}
+              editMode={editMode && editable && !interactionLocked}
+              previewPositions={previewPositions}
+              onSelect={(id) => { if (id) selectTurbine(id); }}
+              onHover={() => undefined}
+              onPreviewMove={onPreviewMove}
+              onCommitMove={(id, position) => void commitPlacement(id, position)}
+              fitVersion={fitVersion}
+              resetVersion={resetVersion}
+            /></Suspense> : <div className="scene-loading"><div className="loading-line"><i /></div><span>시나리오 데이터를 불러오고 있습니다.</span></div>}
           </div>
-          {scenario?.turbines.length ? <GlanceKpis scenario={scenario} result={visibleResult} comparison={visibleComparison} /> : null}
-          {scenario ? scenario.turbines.length === 0 ? <div className="empty-farm" role="status">
-            <div className="empty-farm__icon"><Wind size={24} /></div>
-            <h2>첫 터빈을 추가해 단지를 구성하세요</h2>
-            <p>사양과 좌표를 입력하면 모든 시나리오에 같은 터빈이 추가되고 3D 배치와 출력 계산이 준비됩니다.</p>
-            <button type="button" className="button button--primary" onClick={() => setManagementOpen(true)}><Plus size={15} /> 터빈 추가</button>
-          </div> : <Suspense fallback={<div className="scene-loading"><div className="loading-line"><i /></div><span>3D 장면을 준비하고 있습니다.</span></div>}><FarmScene
-            turbines={scenario.turbines}
-            results={visibleResult?.turbines ?? []}
-            windSpeedMps={draft.windSpeedMps}
-            windDirectionDeg={draft.windDirectionDeg}
-            selectedTurbineId={selectedTurbineId}
-            editMode={editMode && editable && !interactionLocked}
-            previewPositions={previewPositions}
-            onSelect={(id) => { if (id) selectTurbine(id); }}
-            onHover={() => undefined}
-            onPreviewMove={onPreviewMove}
-            onCommitMove={(id, position) => void commitPlacement(id, position)}
-            fitVersion={fitVersion}
-            resetVersion={resetVersion}
-          /></Suspense> : <div className="scene-loading"><div className="loading-line"><i /></div><span>시나리오 데이터를 불러오고 있습니다.</span></div>}
-          <SummaryAndTable
-            scenario={scenario}
-            result={visibleResult}
-            comparison={visibleComparison}
-            comparisonMode={comparisonMode}
-            onComparisonMode={(mode) => void changeComparisonMode(mode)}
-            disabled={interactionLocked}
-            selectedTurbineId={selectedTurbineId}
-            onSelect={selectTurbine}
-          />
+          <div className="mobile-analysis-only">
+            <SummaryAndTable
+              scenario={scenario}
+              result={visibleResult}
+              comparison={visibleComparison}
+              comparisonMode={comparisonMode}
+              onComparisonMode={(mode) => void changeComparisonMode(mode)}
+              disabled={interactionLocked}
+              selectedTurbineId={selectedTurbineId}
+              onSelect={selectTurbine}
+            />
+          </div>
         </section>
 
         <aside className="right-panel">
