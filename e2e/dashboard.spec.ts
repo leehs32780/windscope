@@ -164,6 +164,9 @@ test("mobile controls, details and results fit the viewport", async ({ page }, t
   await page.getByRole("button", { name: "발전기 정보", exact: true }).click();
   await expect(page.locator(".detail-output")).toContainText("0.00");
   await page.screenshot({ path: testInfo.outputPath("mobile-details.png"), fullPage: true });
+  await page.getByRole("button", { name: "분석", exact: true }).click();
+  await expect(page.locator(".summary-section")).toBeVisible();
+  await expect(page.locator(".comparison-chart__row").first()).toContainText("Δ");
   await page.getByRole("button", { name: "3D 단지", exact: true }).click();
   await saved(page);
   expect((await scene(page)).particleVisible).toBe(false);
